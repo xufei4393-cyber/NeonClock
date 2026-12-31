@@ -4,7 +4,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const APP_BYTES: &[u8] = include_bytes!("../../NeonClock.exe");
+const APP_BYTES: &[u8] = include_bytes!("../../clock-rust/target/release/NeonClock.exe");
 const TODO_BYTES: &[u8] = include_bytes!("../../待办.txt");
 
 fn join(dir: &Path, name: &str) -> PathBuf {
@@ -97,7 +97,7 @@ foreach ($base in @($desktop, $programs)) {
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NeonClock'
 New-Item -Force $key | Out-Null
 Set-ItemProperty $key DisplayName 'NeonClock 北京时间时钟'
-Set-ItemProperty $key DisplayVersion '1.0.0'
+Set-ItemProperty $key DisplayVersion '1.1.0'
 Set-ItemProperty $key Publisher 'xufei4393-cyber'
 Set-ItemProperty $key InstallLocation $dir
 Set-ItemProperty $key DisplayIcon $app
@@ -128,7 +128,7 @@ Set-ItemProperty $key UninstallString ('"' + (Join-Path $dir 'Uninstall.bat') + 
 
     if !silent {
         powershell(
-            "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('NeonClock v1.0 安装完成，已在桌面和开始菜单创建快捷方式。','安装完成') | Out-Null",
+            "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('NeonClock v1.1 安装完成，已在桌面和开始菜单创建快捷方式。','安装完成') | Out-Null",
         )?;
     }
     Ok(())

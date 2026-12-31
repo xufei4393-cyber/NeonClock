@@ -1,10 +1,10 @@
 [package]
 name = "neonclock-installer-rust"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 
 [[bin]]
-name = "NeonClock_Setup_v1_0_rust"
+name = "NeonClock_Setup_v1_1_rust"
 path = "src/main.rs"
 
 [profile.release]
