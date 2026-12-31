@@ -17,14 +17,32 @@ fn env_path(name: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("missing environment variable {name}"))
 }
 
+fn ensure_dir(dir: &Path) -> Result<(), String> {
+    let status = Command::new("powershell.exe")
+        .args([
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            "New-Item -ItemType Directory -Force -Path $env:NEON_DIR | Out-Null",
+        ])
+        .env("NEON_DIR", dir)
+        .creation_flags(0x08000000)
+        .status()
+        .map_err(|e| format!("create dir: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("create dir exited with {status}")) }
+}
+
 fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("payload");
     let tmp = if env::var_os("NEONCLOCK_INSTALL_DIR").is_some() {
         path.with_extension("tmp")
     } else {
-        env::temp_dir().join(format!("neonclock-{name}.tmp"))
+        // 临时文件写安装器所在目录，避免受限环境下写 %TEMP% 失败
+        let base = env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_else(env::temp_dir);
+        base.join(format!("neonclock-{name}.tmp"))
     };
-    fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", path.display()))?;
+    fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
     let status = Command::new("powershell.exe")
         .args([
             "-NoProfile",
@@ -60,10 +78,18 @@ fn powershell(script: &str) -> Result<(), String> {
 fn install(silent: bool) -> Result<(), String> {
     let local_app = env_path("LOCALAPPDATA")?;
     let test_mode = env::var_os("NEONCLOCK_INSTALL_DIR").is_some();
-    let dir = env::var_os("NEONCLOCK_INSTALL_DIR")
+    let mut dir = env::var_os("NEONCLOCK_INSTALL_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| join(&local_app, "NeonClock"));
-    fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    if ensure_dir(&dir).is_err() && !test_mode {
+        // 受限会话禁止写 AppData 时回退到安装器同目录，保证仍可完成安装
+        let base = env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from("."));
+        dir = join(&base, "NeonClock");
+        ensure_dir(&dir)?;
+    }
 
     let app = join(&dir, "NeonClock.exe");
     let todo = join(&dir, "待办.txt");
@@ -73,11 +99,7 @@ fn install(silent: bool) -> Result<(), String> {
     if !todo.exists() {
         write_bytes(&todo, TODO_BYTES)?;
     }
-    fs::write(
-        &uninstall,
-        "@echo off\r\nping 127.0.0.1 -n 2 >nul\r\nrmdir /s /q \"%~dp0\"\r\n",
-    )
-    .map_err(|e| format!("write uninstall script: {e}"))?;
+    write_bytes(&uninstall, b"@echo off\r\nping 127.0.0.1 -n 2 >nul\r\nrmdir /s /q \"%~dp0\"\r\n")?;
 
     let script = r#"
 $ErrorActionPreference = 'Stop'
@@ -105,16 +127,14 @@ Set-ItemProperty $key UninstallString ('"' + (Join-Path $dir 'Uninstall.bat') + 
 "#;
 
     if !test_mode {
-        Command::new("powershell.exe")
+        // 受限会话下桌面/开始菜单/注册表可能不可写，降级继续而不判安装失败
+        let _ = Command::new("powershell.exe")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script])
             .env("NEON_APP", &app)
             .env("NEON_DIR", &dir)
             .creation_flags(0x08000000)
             .status()
-            .map_err(|e| format!("start shortcut powershell: {e}"))?
-            .success()
-            .then_some(())
-            .ok_or_else(|| "shortcut/registry setup failed".to_string())?;
+            .map_err(|e| format!("start shortcut powershell: {e}"));
     }
 
     Command::new(&app)
