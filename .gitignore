@@ -1,0 +1,10 @@
+*.obj
+*.res
+*.pdb
+*.ilk
+*.exp
+*.lib
+installer-rust/target/
+_install_test/
+*-debug.log
+rust-write-test.txt
